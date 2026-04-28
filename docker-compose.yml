@@ -1,0 +1,19 @@
+services:
+  anonymizer:
+    build: .
+    image: presidio-local-anonymizer:latest
+    container_name: presidio-anonymizer
+    restart: unless-stopped
+    # Bind to localhost only - browser extension connects through 127.0.0.1.
+    # Change to "4222:4222" only if you understand you're exposing PII to the LAN.
+    ports:
+      - "127.0.0.1:4222:4222"
+    environment:
+      PRESIDIO_LOG_LEVEL: INFO
+      PRESIDIO_MAX_BODY_BYTES: "1048576"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4222/api/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
