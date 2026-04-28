@@ -1,0 +1,6 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "backend"]
+markers = [
+    "integration: tests that boot real Presidio + spaCy (slow, opt-in)",
+]

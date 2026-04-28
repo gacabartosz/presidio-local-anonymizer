@@ -1,0 +1,14 @@
+.git
+.github
+.gitignore
+.venv
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+*.crx
+*.pem
+*.zip
+chrome-extension/
+tests/
+*.md
+LICENSE

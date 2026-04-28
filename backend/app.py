@@ -22,6 +22,8 @@ from api.health import health_bp
 from api.anonymize import anonymize_bp
 from api.config import config_bp
 from api.setup import setup_bp
+from api.deanonymize import deanonymize_bp
+from api.batch import batch_bp
 
 # Configure logging
 logging.basicConfig(
@@ -33,6 +35,10 @@ logger = logging.getLogger(__name__)
 # Initialize Flask app
 app = Flask(__name__, static_folder='../web-ui', static_url_path='')
 app.config['JSON_AS_ASCII'] = False  # Support for Polish characters
+
+# Reject bodies larger than 1 MB - Presidio analysis is synchronous and
+# unbounded text would block the worker for minutes.
+app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('PRESIDIO_MAX_BODY_BYTES', 1 * 1024 * 1024))
 
 # CORS configuration - allow only localhost and browser extension
 CORS(app, resources={
@@ -46,6 +52,17 @@ CORS(app, resources={
     }
 })
 
+# Friendlier error for over-size requests (Flask raises 413 RequestEntityTooLarge).
+from werkzeug.exceptions import RequestEntityTooLarge
+
+@app.errorhandler(RequestEntityTooLarge)
+def too_large(_):
+    limit = app.config['MAX_CONTENT_LENGTH']
+    return jsonify({
+        'error': 'Payload too large',
+        'message': f'Request body exceeds {limit} bytes'
+    }), 413
+
 # No authentication needed - backend runs only on localhost
 
 # Register blueprints
@@ -53,6 +70,8 @@ app.register_blueprint(health_bp, url_prefix='/api')
 app.register_blueprint(anonymize_bp, url_prefix='/api')
 app.register_blueprint(config_bp, url_prefix='/api')
 app.register_blueprint(setup_bp, url_prefix='/api/setup')
+app.register_blueprint(deanonymize_bp, url_prefix='/api')
+app.register_blueprint(batch_bp, url_prefix='/api')
 
 # Root endpoint - serve main app
 @app.route('/')

@@ -19,4 +19,7 @@ PyYAML==6.0.1
 # Utilities
 python-dotenv==1.0.0
 
+# Production WSGI server
+gunicorn>=22.0.0,<24.0
+
 # Note: sqlite3 and secrets are built-in with Python 3.10+
