@@ -7,7 +7,7 @@ import logging
 from datetime import datetime
 from collections import deque
 from core.analyzer import build_analyzer, get_supported_entities
-from core.anonymizer import anonymize_text
+from core.anonymizer import anonymize_text, anonymize_with_mapping
 
 logger = logging.getLogger(__name__)
 anonymize_bp = Blueprint('anonymize', __name__)
@@ -80,6 +80,7 @@ def anonymize():
 
     text = data.get('text', '')
     entities_filter = data.get('entities', None)  # Optional filter
+    return_mapping = bool(data.get('return_mapping', False))
 
     # Validate text
     if not text or not text.strip():
@@ -110,8 +111,12 @@ def anonymize():
             entities=entities_to_use  # Use only enabled entities
         )
 
-        # Anonymize text
-        anonymized_text = anonymize_text(text, results, config)
+        # Anonymize text - mapping path uses numbered masks for reversibility.
+        if return_mapping:
+            anonymized_text, mapping = anonymize_with_mapping(text, results, config)
+        else:
+            anonymized_text = anonymize_text(text, results, config)
+            mapping = None
 
         # Calculate processing time
         processing_time = int((time.time() - start_time) * 1000)  # milliseconds
@@ -137,6 +142,9 @@ def anonymize():
                 'processing_time_ms': processing_time
             }
         }
+
+        if mapping is not None:
+            response['mapping'] = mapping
 
         # Save to logs - never persist raw PII, only metadata + anonymized output.
         entity_types = sorted({e['type'] for e in entities_found})

@@ -22,6 +22,7 @@ from api.health import health_bp
 from api.anonymize import anonymize_bp
 from api.config import config_bp
 from api.setup import setup_bp
+from api.deanonymize import deanonymize_bp
 
 # Configure logging
 logging.basicConfig(
@@ -68,6 +69,7 @@ app.register_blueprint(health_bp, url_prefix='/api')
 app.register_blueprint(anonymize_bp, url_prefix='/api')
 app.register_blueprint(config_bp, url_prefix='/api')
 app.register_blueprint(setup_bp, url_prefix='/api/setup')
+app.register_blueprint(deanonymize_bp, url_prefix='/api')
 
 # Root endpoint - serve main app
 @app.route('/')
