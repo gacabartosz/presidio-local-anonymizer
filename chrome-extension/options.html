@@ -348,6 +348,7 @@
     <!-- Tabs -->
     <div class="tabs">
       <button class="tab-btn active" data-tab="config">🔧 Konfiguracja</button>
+      <button class="tab-btn" data-tab="sites">🌐 Strony</button>
       <button class="tab-btn" data-tab="install">📦 Instalacja Backendu</button>
     </div>
 
@@ -366,6 +367,44 @@
       </div>
 
       <div id="status-message" class="status-box hidden"></div>
+    </div>
+
+    <!-- Tab: Sites -->
+    <div class="tab-content" id="tab-sites">
+      <div class="section">
+        <label>Tryb działania na stronach</label>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <label style="display:flex; align-items:center; gap:6px; padding:10px 14px; border:2px solid #e5e7eb; border-radius:8px; cursor:pointer;">
+            <input type="radio" name="site-mode" value="all" checked>
+            <span><strong>Wszędzie</strong> — domyślnie</span>
+          </label>
+          <label style="display:flex; align-items:center; gap:6px; padding:10px 14px; border:2px solid #e5e7eb; border-radius:8px; cursor:pointer;">
+            <input type="radio" name="site-mode" value="allowlist">
+            <span><strong>Tylko z listy</strong></span>
+          </label>
+          <label style="display:flex; align-items:center; gap:6px; padding:10px 14px; border:2px solid #e5e7eb; border-radius:8px; cursor:pointer;">
+            <input type="radio" name="site-mode" value="blocklist">
+            <span><strong>Wszędzie oprócz listy</strong></span>
+          </label>
+        </div>
+        <div class="help-text">Każdy host w osobnej linii. Prefiks <code>.</code> oznacza wszystkie subdomeny — np. <code>.openai.com</code> łapie <code>chat.openai.com</code> i <code>platform.openai.com</code>.</div>
+      </div>
+
+      <div class="section" id="allowlist-section">
+        <label for="site-allowlist">Allowlist</label>
+        <textarea id="site-allowlist" rows="6" style="width:100%; padding:12px; border:2px solid #e5e7eb; border-radius:8px; font-family: 'Courier New', monospace; font-size: 13px;" placeholder="chat.openai.com&#10;claude.ai&#10;.perplexity.ai&#10;mail.google.com"></textarea>
+      </div>
+
+      <div class="section" id="blocklist-section">
+        <label for="site-blocklist">Blocklist</label>
+        <textarea id="site-blocklist" rows="6" style="width:100%; padding:12px; border:2px solid #e5e7eb; border-radius:8px; font-family: 'Courier New', monospace; font-size: 13px;" placeholder=".bank.com&#10;mojbank.pl"></textarea>
+      </div>
+
+      <div class="btn-group">
+        <button id="save-sites-btn" class="btn btn-primary">💾 Zapisz</button>
+      </div>
+
+      <div id="sites-status" class="status-box hidden"></div>
     </div>
 
     <!-- Tab 2: Installation Wizard -->

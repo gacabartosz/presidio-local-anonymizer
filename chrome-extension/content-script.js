@@ -1,13 +1,27 @@
 // Content script for Presidio Browser Anonymizer
 
 let extensionEnabled = true;
+// Per-site allowlist mode: 'all' | 'allowlist' | 'blocklist'
+let siteMode = 'all';
+let siteAllowlist = [];
+let siteBlocklist = [];
+// Mutex - blocks overlapping paste anonymizations from racing into the input.
+let anonymizationInFlight = false;
 
 // Load extension state on initialization
 async function loadExtensionState() {
   try {
-    const result = await chrome.storage.local.get(['extensionEnabled']);
+    const result = await chrome.storage.local.get([
+      'extensionEnabled',
+      'siteMode',
+      'siteAllowlist',
+      'siteBlocklist',
+    ]);
     extensionEnabled = result.extensionEnabled !== false; // Default to true
-    console.log('[Presidio] Extension state loaded:', extensionEnabled);
+    siteMode = result.siteMode || 'all';
+    siteAllowlist = Array.isArray(result.siteAllowlist) ? result.siteAllowlist : [];
+    siteBlocklist = Array.isArray(result.siteBlocklist) ? result.siteBlocklist : [];
+    console.log('[Presidio] State loaded:', { extensionEnabled, siteMode, siteAllowlist, siteBlocklist });
   } catch (error) {
     console.error('[Presidio] Failed to load extension state:', error);
     extensionEnabled = true;
@@ -17,21 +31,47 @@ async function loadExtensionState() {
 // Initialize - wait for state to load
 (async () => {
   await loadExtensionState();
-  console.log('[Presidio] Content script initialized. Auto-anonymization:', extensionEnabled ? 'ENABLED' : 'DISABLED');
+  console.log('[Presidio] Content script initialized. Auto-anonymization:', extensionEnabled ? 'ENABLED' : 'DISABLED', 'mode:', siteMode);
 })();
+
+// Match a hostname against an allow/block list. Entries support either an
+// exact hostname (chat.openai.com) or a leading-dot suffix wildcard
+// (.openai.com matches any subdomain).
+function hostMatches(host, list) {
+  const h = (host || '').toLowerCase();
+  return list.some(pattern => {
+    const p = String(pattern || '').trim().toLowerCase();
+    if (!p) return false;
+    if (p.startsWith('.')) return h === p.slice(1) || h.endsWith(p);
+    return h === p;
+  });
+}
+
+// Decide whether the extension should act on the current page.
+function isSiteAllowed() {
+  if (!extensionEnabled) return false;
+  // We may be running in an iframe with a different host than top.
+  // Use the current document's host so per-frame decisions are accurate.
+  const host = location.hostname;
+  if (siteMode === 'allowlist') return hostMatches(host, siteAllowlist);
+  if (siteMode === 'blocklist') return !hostMatches(host, siteBlocklist);
+  return true;
+}
 
 // Listen for storage changes
 chrome.storage.onChanged.addListener((changes, namespace) => {
-  if (namespace === 'local' && changes.extensionEnabled) {
+  if (namespace !== 'local') return;
+  if (changes.extensionEnabled) {
     extensionEnabled = changes.extensionEnabled.newValue;
-    console.log('[Presidio] Extension state changed:', extensionEnabled ? 'ENABLED' : 'DISABLED');
-
     if (extensionEnabled) {
       showNotification('✅ Auto-anonimizacja WŁĄCZONA', 'success');
     } else {
       showNotification('⛔ Auto-anonimizacja WYŁĄCZONA', 'info');
     }
   }
+  if (changes.siteMode) siteMode = changes.siteMode.newValue || 'all';
+  if (changes.siteAllowlist) siteAllowlist = Array.isArray(changes.siteAllowlist.newValue) ? changes.siteAllowlist.newValue : [];
+  if (changes.siteBlocklist) siteBlocklist = Array.isArray(changes.siteBlocklist.newValue) ? changes.siteBlocklist.newValue : [];
 });
 
 // Listen for messages from background script
@@ -129,9 +169,17 @@ document.addEventListener('keydown', async (e) => {
 
 // Auto-anonymize on paste (Ctrl+V)
 document.addEventListener('paste', async (e) => {
-  // Skip if extension is disabled
-  if (!extensionEnabled) {
-    console.log('[Presidio] Paste event - extension DISABLED, skipping');
+  // Skip if extension is disabled or current site isn't covered by the user's policy.
+  if (!isSiteAllowed()) {
+    console.log('[Presidio] Paste skipped - site not covered', location.hostname, 'mode:', siteMode);
+    return;
+  }
+
+  // Mutex - if a previous paste is still being anonymized, let the browser
+  // handle this paste natively. Otherwise overlapping requests can land
+  // out-of-order and clobber the input.
+  if (anonymizationInFlight) {
+    console.log('[Presidio] Paste skipped - anonymization in flight');
     return;
   }
 
@@ -152,6 +200,7 @@ document.addEventListener('paste', async (e) => {
   e.preventDefault();
   e.stopPropagation();
   e.stopImmediatePropagation();
+  anonymizationInFlight = true;
 
   try {
     console.log('[Presidio] Sending anonymization request...');
@@ -264,6 +313,8 @@ document.addEventListener('paste', async (e) => {
     } else if (activeElement && (activeElement.isContentEditable || activeElement.contentEditable === 'true')) {
       document.execCommand('insertText', false, pastedText);
     }
+  } finally {
+    anonymizationInFlight = false;
   }
 }, true);
 
@@ -324,8 +375,8 @@ async function anonymizeBeforeSend(textarea) {
 
 // Monitor form submissions
 document.addEventListener('submit', async (e) => {
-  // Skip if extension is disabled
-  if (!extensionEnabled) {
+  // Skip if extension is disabled or site not covered
+  if (!isSiteAllowed()) {
     return;
   }
 
@@ -354,8 +405,8 @@ document.addEventListener('submit', async (e) => {
 
 // Monitor button clicks (ChatGPT, Claude, etc.)
 document.addEventListener('click', async (e) => {
-  // Skip if extension is disabled
-  if (!extensionEnabled) {
+  // Skip if extension is disabled or site not covered
+  if (!isSiteAllowed()) {
     return;
   }
 
@@ -407,8 +458,8 @@ document.addEventListener('click', async (e) => {
 
 // Monitor Enter key press (common way to send messages)
 document.addEventListener('keydown', async (e) => {
-  // Skip if extension is disabled
-  if (!extensionEnabled) {
+  // Skip if extension is disabled or site not covered
+  if (!isSiteAllowed()) {
     return;
   }
 

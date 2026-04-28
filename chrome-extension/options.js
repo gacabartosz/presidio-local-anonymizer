@@ -9,14 +9,90 @@ const statusMessage = document.getElementById('status-message');
 // Load saved configuration
 document.addEventListener('DOMContentLoaded', async () => {
   await loadConfig();
+  await loadSitesConfig();
   initializeTabs();
   initializeOSSelector();
   initializeInstallTestButtons();
+  initializeSitesTab();
 
   testBtn.addEventListener('click', testConnection);
   saveBtn.addEventListener('click', saveConfig);
   resetBtn.addEventListener('click', resetConfig);
 });
+
+// ----------------------------------------------------------------------------
+// Sites tab (per-site allowlist/blocklist)
+// ----------------------------------------------------------------------------
+
+async function loadSitesConfig() {
+  try {
+    const result = await chrome.storage.local.get(['siteMode', 'siteAllowlist', 'siteBlocklist']);
+    const mode = result.siteMode || 'all';
+    const allow = Array.isArray(result.siteAllowlist) ? result.siteAllowlist : [];
+    const block = Array.isArray(result.siteBlocklist) ? result.siteBlocklist : [];
+
+    const radio = document.querySelector(`input[name="site-mode"][value="${mode}"]`);
+    if (radio) radio.checked = true;
+
+    const allowEl = document.getElementById('site-allowlist');
+    const blockEl = document.getElementById('site-blocklist');
+    if (allowEl) allowEl.value = allow.join('\n');
+    if (blockEl) blockEl.value = block.join('\n');
+
+    syncSitesVisibility(mode);
+  } catch (error) {
+    console.error('Failed to load sites config:', error);
+  }
+}
+
+function syncSitesVisibility(mode) {
+  const allowSection = document.getElementById('allowlist-section');
+  const blockSection = document.getElementById('blocklist-section');
+  if (!allowSection || !blockSection) return;
+  allowSection.style.display = mode === 'allowlist' ? '' : 'none';
+  blockSection.style.display = mode === 'blocklist' ? '' : 'none';
+}
+
+function initializeSitesTab() {
+  document.querySelectorAll('input[name="site-mode"]').forEach(r => {
+    r.addEventListener('change', e => syncSitesVisibility(e.target.value));
+  });
+  const saveBtn = document.getElementById('save-sites-btn');
+  if (saveBtn) saveBtn.addEventListener('click', saveSitesConfig);
+}
+
+function parseHostList(textareaValue) {
+  return String(textareaValue || '')
+    .split(/\r?\n/)
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+async function saveSitesConfig() {
+  const mode = document.querySelector('input[name="site-mode"]:checked')?.value || 'all';
+  const allow = parseHostList(document.getElementById('site-allowlist')?.value);
+  const block = parseHostList(document.getElementById('site-blocklist')?.value);
+  const status = document.getElementById('sites-status');
+  try {
+    await chrome.storage.local.set({
+      siteMode: mode,
+      siteAllowlist: allow,
+      siteBlocklist: block,
+    });
+    if (status) {
+      status.className = 'status-box success';
+      status.textContent = `✅ Zapisano. Tryb: ${mode}, allow=${allow.length}, block=${block.length}`;
+      status.classList.remove('hidden');
+      setTimeout(() => status.classList.add('hidden'), 4000);
+    }
+  } catch (error) {
+    if (status) {
+      status.className = 'status-box error';
+      status.textContent = '❌ Błąd zapisu: ' + error.message;
+      status.classList.remove('hidden');
+    }
+  }
+}
 
 // Initialize tab switching
 function initializeTabs() {
