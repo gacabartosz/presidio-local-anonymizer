@@ -138,13 +138,14 @@ def anonymize():
             }
         }
 
-        # Save to logs
+        # Save to logs - never persist raw PII, only metadata + anonymized output.
+        entity_types = sorted({e['type'] for e in entities_found})
         log_entry = {
             'timestamp': datetime.now().isoformat(),
-            'original_text': text,
             'anonymized_text': anonymized_text,
             'entities_count': len(results),
-            'entities_found': entities_found,
+            'entity_types': entity_types,
+            'text_length': len(text),
             'processing_time_ms': processing_time
         }
         anonymization_logs.append(log_entry)
@@ -173,10 +174,10 @@ def get_logs():
             "logs": [
                 {
                     "timestamp": "2025-11-15T12:30:45.123456",
-                    "original_text": "Jan Kowalski, PESEL: 92010212345",
                     "anonymized_text": "[OSOBA], PESEL: [PESEL]",
                     "entities_count": 2,
-                    "entities_found": [...],
+                    "entity_types": ["PERSON", "PL_PESEL"],
+                    "text_length": 33,
                     "processing_time_ms": 45
                 },
                 ...

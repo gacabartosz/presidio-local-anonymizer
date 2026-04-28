@@ -34,6 +34,10 @@ logger = logging.getLogger(__name__)
 app = Flask(__name__, static_folder='../web-ui', static_url_path='')
 app.config['JSON_AS_ASCII'] = False  # Support for Polish characters
 
+# Reject bodies larger than 1 MB - Presidio analysis is synchronous and
+# unbounded text would block the worker for minutes.
+app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('PRESIDIO_MAX_BODY_BYTES', 1 * 1024 * 1024))
+
 # CORS configuration - allow only localhost and browser extension
 CORS(app, resources={
     r"/*": {
@@ -45,6 +49,17 @@ CORS(app, resources={
         ]
     }
 })
+
+# Friendlier error for over-size requests (Flask raises 413 RequestEntityTooLarge).
+from werkzeug.exceptions import RequestEntityTooLarge
+
+@app.errorhandler(RequestEntityTooLarge)
+def too_large(_):
+    limit = app.config['MAX_CONTENT_LENGTH']
+    return jsonify({
+        'error': 'Payload too large',
+        'message': f'Request body exceeds {limit} bytes'
+    }), 413
 
 # No authentication needed - backend runs only on localhost
 
