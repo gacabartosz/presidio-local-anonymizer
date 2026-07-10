@@ -1,0 +1,30 @@
+supported_languages:
+  pl:
+    name: "Polish"
+    nlp_engine: spacy
+    model: pl_core_news_md
+    ner_mapping:
+      persName: PERSON
+      placeName: LOCATION
+      geogName: LOCATION
+      orgName: ORGANIZATION
+  en:
+    name: "English"
+    nlp_engine: spacy
+    model: en_core_web_lg
+    ner_mapping: {}
+  de:
+    name: "German"
+    nlp_engine: spacy
+    model: de_core_news_md
+    ner_mapping: {}
+  es:
+    name: "Spanish"
+    nlp_engine: spacy
+    model: es_core_news_md
+    ner_mapping: {}
+  fr:
+    name: "French"
+    nlp_engine: spacy
+    model: fr_core_news_md
+    ner_mapping: {}

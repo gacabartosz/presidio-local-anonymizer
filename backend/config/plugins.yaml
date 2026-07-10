@@ -1,0 +1,8 @@
+# Plugin configuration
+enabled_plugins:
+  - polish_pii
+
+# Plugin-specific settings
+plugin_settings:
+  polish_pii:
+    confidence_score: 0.85

@@ -1,13 +1,14 @@
 """
-Anonymization endpoint - core functionality
+Anonymization endpoint - core functionality.
+Multi-language support with backward-compatible response shape.
 """
 
-from flask import Blueprint, jsonify, request
+import time
 import logging
 from datetime import datetime
 from collections import deque
-from core.analyzer import build_analyzer, get_supported_entities
-from core.anonymizer import anonymize_text
+
+from flask import Blueprint, jsonify, request, current_app
 
 logger = logging.getLogger(__name__)
 anonymize_bp = Blueprint('anonymize', __name__)
@@ -15,63 +16,59 @@ anonymize_bp = Blueprint('anonymize', __name__)
 # In-memory logs storage (max 100 entries)
 anonymization_logs = deque(maxlen=100)
 
-# Initialize analyzer once at startup (expensive operation)
-try:
-    analyzer, config = build_analyzer()
-    logger.info("Presidio Analyzer initialized successfully")
-except Exception as e:
-    logger.error(f"Failed to initialize Presidio Analyzer: {e}")
-    analyzer = None
-    config = None
+
+def _get_registry():
+    """Get engine registry from app context."""
+    registry = current_app.extensions.get('engine_registry')
+    if registry is None:
+        return None
+    return registry
+
+
+def _detect_language(text: str) -> str:
+    """Detect language or return default."""
+    try:
+        from core.language import LanguageDetector
+        languages = current_app.config.get('PRESIDIO_LANGUAGES', ['pl'])
+        detector = LanguageDetector(languages, default=languages[0])
+        return detector.detect(text)
+    except Exception:
+        languages = current_app.config.get('PRESIDIO_LANGUAGES', ['pl'])
+        return languages[0]
+
 
 @anonymize_bp.route('/anonymize', methods=['POST'])
 def anonymize():
     """
-    Anonymize text endpoint
+    Anonymize text endpoint.
 
     Request JSON:
         {
             "text": "Jan Kowalski, PESEL: 92010212345",
-            "entities": ["PERSON", "PL_PESEL"]  # Optional, default: all
+            "language": "pl",              // Optional - auto-detect if omitted
+            "entities": ["PERSON"],        // Optional filter
+            "score_threshold": 0.35,       // Optional override
+            "return_mapping": false        // Optional - for deanonymization
         }
 
-    Response JSON:
+    Response JSON (backward compatible):
         {
-            "original_text": "Jan Kowalski, PESEL: 92010212345",
-            "anonymized_text": "[OSOBA], PESEL: [PESEL]",
-            "entities_found": [
-                {
-                    "type": "PERSON",
-                    "start": 0,
-                    "end": 13,
-                    "score": 0.95,
-                    "text": "Jan Kowalski"
-                },
-                {
-                    "type": "PL_PESEL",
-                    "start": 22,
-                    "end": 33,
-                    "score": 0.9,
-                    "text": "92010212345"
-                }
-            ],
-            "stats": {
-                "total_entities": 2,
-                "processing_time_ms": 45
-            }
+            "original_text": "...",
+            "anonymized_text": "...",
+            "entities_found": [...],
+            "stats": { "total_entities": N, "processing_time_ms": M },
+            "language": "pl",
+            "mapping": {...}               // Only if return_mapping=true
         }
     """
-
-    # Check if analyzer is initialized
-    if analyzer is None or config is None:
+    registry = _get_registry()
+    if registry is None:
         return jsonify({
             'error': 'Service not ready',
             'message': 'Presidio Analyzer failed to initialize'
         }), 503
 
-    # Get request data
     data = request.get_json()
-
     if not data or 'text' not in data:
         return jsonify({
             'error': 'Invalid request',
@@ -79,121 +76,124 @@ def anonymize():
         }), 400
 
     text = data.get('text', '')
-    entities_filter = data.get('entities', None)  # Optional filter
-
-    # Validate text
     if not text or not text.strip():
         return jsonify({
             'error': 'Invalid request',
             'message': 'Text cannot be empty'
         }), 400
 
+    # Get parameters
+    language = data.get('language')
+    entities_filter = data.get('entities')
+    score_threshold = data.get('score_threshold')
+    return_mapping = data.get('return_mapping', False)
+
+    # Auto-detect language if not provided
+    if not language:
+        language = _detect_language(text)
+
+    # Ensure language is supported
+    supported = current_app.config.get('PRESIDIO_LANGUAGES', ['pl'])
+    if language not in supported:
+        language = supported[0]
+
     try:
-        import time
         start_time = time.time()
 
-        # Get enabled entities from config
-        enabled_entities = get_supported_entities(config)
-
-        # If user provided entities filter, use intersection with enabled entities
+        # Get enabled entities
+        enabled_entities = registry.get_enabled_entities()
         if entities_filter:
             entities_to_use = list(set(entities_filter) & set(enabled_entities))
         else:
             entities_to_use = enabled_entities
 
-        logger.info(f"Analyzing with entities: {entities_to_use}")
-
-        # Analyze text for PII
-        results = analyzer.analyze(
+        # Analyze
+        results = registry.analyze(
             text=text,
-            language='pl',
-            entities=entities_to_use  # Use only enabled entities
+            language=language,
+            entities=entities_to_use,
+            score_threshold=score_threshold,
         )
 
-        # Anonymize text
-        anonymized_text = anonymize_text(text, results, config)
+        # Anonymize
+        anon_result = registry.anonymize(
+            text=text,
+            analyzer_results=results,
+            return_mapping=return_mapping,
+        )
 
-        # Calculate processing time
-        processing_time = int((time.time() - start_time) * 1000)  # milliseconds
+        processing_time = int((time.time() - start_time) * 1000)
 
-        # Build response with detailed entity information
-        entities_found = []
-        for result in results:
-            entity_info = {
-                'type': result.entity_type,
-                'start': result.start,
-                'end': result.end,
-                'score': round(result.score, 2),
-                'text': text[result.start:result.end]
+        # Build entity details
+        entities_found = [
+            {
+                'type': r.entity_type,
+                'start': r.start,
+                'end': r.end,
+                'score': round(r.score, 2),
+                'text': text[r.start:r.end],
             }
-            entities_found.append(entity_info)
+            for r in results
+        ]
 
         response = {
             'original_text': text,
-            'anonymized_text': anonymized_text,
+            'anonymized_text': anon_result['anonymized_text'],
             'entities_found': entities_found,
             'stats': {
                 'total_entities': len(results),
-                'processing_time_ms': processing_time
-            }
+                'processing_time_ms': processing_time,
+            },
+            'language': language,
         }
 
-        # Save to logs
+        if return_mapping and 'mapping' in anon_result:
+            response['mapping'] = anon_result['mapping']
+
+        # Log
         log_entry = {
             'timestamp': datetime.now().isoformat(),
-            'original_text': text,
-            'anonymized_text': anonymized_text,
+            'anonymized_text': anon_result['anonymized_text'],
             'entities_count': len(results),
-            'entities_found': entities_found,
-            'processing_time_ms': processing_time
+            'entities_types': list({r.entity_type for r in results}),
+            'processing_time_ms': processing_time,
+            'language': language,
         }
         anonymization_logs.append(log_entry)
 
-        logger.info(f"Anonymized text: {len(results)} entities found, {processing_time}ms")
-
+        logger.info(f"Anonymized: {len(results)} entities, {processing_time}ms, lang={language}")
         return jsonify(response), 200
 
     except Exception as e:
-        logger.error(f"Error during anonymization: {e}", exc_info=True)
+        logger.error(f"Anonymization error: {e}", exc_info=True)
         return jsonify({
             'error': 'Anonymization failed',
             'message': str(e)
         }), 500
 
+
+@anonymize_bp.route('/entities/registry', methods=['GET'])
+def entity_registry():
+    """List all available recognizers and their supported entities."""
+    registry = _get_registry()
+    if registry is None:
+        return jsonify({'error': 'Service not ready'}), 503
+
+    return jsonify({
+        'recognizers': registry.get_all_recognizers(),
+        'enabled_entities': registry.get_enabled_entities(),
+    }), 200
+
+
 @anonymize_bp.route('/logs', methods=['GET'])
 def get_logs():
-    """
-    Get anonymization logs
-
-    Query Parameters:
-        limit: int - Maximum number of logs to return (default: 20, max: 100)
-
-    Response JSON:
-        {
-            "logs": [
-                {
-                    "timestamp": "2025-11-15T12:30:45.123456",
-                    "original_text": "Jan Kowalski, PESEL: 92010212345",
-                    "anonymized_text": "[OSOBA], PESEL: [PESEL]",
-                    "entities_count": 2,
-                    "entities_found": [...],
-                    "processing_time_ms": 45
-                },
-                ...
-            ],
-            "total": 100
-        }
-    """
+    """Get anonymization logs."""
     try:
-        # Get limit parameter
         limit = request.args.get('limit', 20, type=int)
-        limit = min(limit, 100)  # Cap at 100
+        limit = min(limit, 100)
 
-        # Get logs (most recent first)
         logs_list = list(anonymization_logs)
-        logs_list.reverse()  # Most recent first
-
-        # Apply limit
+        logs_list.reverse()
         limited_logs = logs_list[:limit]
 
         return jsonify({
@@ -208,17 +208,14 @@ def get_logs():
             'message': str(e)
         }), 500
 
+
 @anonymize_bp.route('/logs/clear', methods=['POST'])
 def clear_logs():
-    """Clear all anonymization logs"""
+    """Clear all anonymization logs."""
     try:
         anonymization_logs.clear()
-        logger.info("Anonymization logs cleared")
-        return jsonify({
-            'message': 'Logs cleared successfully'
-        }), 200
+        return jsonify({'message': 'Logs cleared successfully'}), 200
     except Exception as e:
-        logger.error(f"Error clearing logs: {e}", exc_info=True)
         return jsonify({
             'error': 'Failed to clear logs',
             'message': str(e)

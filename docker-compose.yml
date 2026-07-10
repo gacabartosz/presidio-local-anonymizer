@@ -1,0 +1,38 @@
+services:
+  anonymizer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: presidio-anonymizer
+    ports:
+      - "${PRESIDIO_PORT:-4222}:4222"
+    volumes:
+      - ./backend/config:/app/config:rw
+      - presidio-plugins:/app/plugins
+      - presidio-logs:/app/logs
+    environment:
+      - PRESIDIO_HOST=0.0.0.0
+      - PRESIDIO_PORT=4222
+      - PRESIDIO_WORKERS=${PRESIDIO_WORKERS:-2}
+      - PRESIDIO_LOG_LEVEL=${PRESIDIO_LOG_LEVEL:-INFO}
+      - PRESIDIO_LANGUAGES=${PRESIDIO_LANGUAGES:-pl,en}
+      - PRESIDIO_CONFIG_DIR=/app/config
+      - PRESIDIO_PLUGINS_DIR=/app/plugins
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:4222/api/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 512M
+
+volumes:
+  presidio-plugins:
+  presidio-logs:
